@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:pris.ly)",
+      "Bash(npx tsc --noEmit)"
+    ]
+  }
+}

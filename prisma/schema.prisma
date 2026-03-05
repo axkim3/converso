@@ -1,0 +1,38 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Vocabulary {
+  id        Int      @id @default(autoincrement())
+  userId    String   @default("default_user")
+  word      String
+  meaning   String
+  context   String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Mistake {
+  id          Int      @id @default(autoincrement())
+  userId      String   @default("default_user")
+  mistakeType String
+  userSaid    String
+  correctForm String
+  context     String
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([userId, createdAt])
+}
+
+model UserProfile {
+  id        Int      @id @default(autoincrement())
+  userId    String   @unique @default("default_user")
+  level     String   @default("beginner")
+  updatedAt DateTime @updatedAt
+}
