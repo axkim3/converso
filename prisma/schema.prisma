@@ -6,33 +6,54 @@ datasource db {
   provider = "sqlite"
 }
 
-model Vocabulary {
-  id        Int      @id @default(autoincrement())
-  userId    String   @default("default_user")
-  word      String
-  meaning   String
-  context   String
-  createdAt DateTime @default(now())
+model UserProfile {
+  userId         String             @id
+  name           String             @default("")
+  targetLanguage String             @default("ko")
+  level          String             @default("L1")
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
-  @@index([userId])
+  turns          ConversationTurn[]
+  vocabulary     Vocabulary[]
+  mistakes       Mistake[]
+}
+
+model ConversationTurn {
+  id          Int         @id @default(autoincrement())
+  userId      String
+  role        String
+  text        String
+  createdAt   DateTime    @default(now())
+
+  userProfile UserProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Vocabulary {
+  id          Int         @id @default(autoincrement())
+  userId      String
+  word        String
+  meaning     String
+  context     String
+  createdAt   DateTime    @default(now())
+
+  userProfile UserProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 model Mistake {
-  id          Int      @id @default(autoincrement())
-  userId      String   @default("default_user")
+  id          Int         @id @default(autoincrement())
+  userId      String
   mistakeType String
   userSaid    String
   correctForm String
   context     String
-  createdAt   DateTime @default(now())
+  createdAt   DateTime    @default(now())
 
-  @@index([userId])
+  userProfile UserProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
   @@index([userId, createdAt])
-}
-
-model UserProfile {
-  id        Int      @id @default(autoincrement())
-  userId    String   @unique @default("default_user")
-  level     String   @default("beginner")
-  updatedAt DateTime @updatedAt
 }

@@ -1,18 +1,16 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "./prisma";
 
-const USER_ID = "default_user";
-
 export const TOOLS: Anthropic.Tool[] = [
   {
     name: "save_vocabulary",
     description:
-      "Save a Korean word or phrase that the learner struggled with or asked about. " +
+      "Save a word or phrase the learner struggled with or asked about. " +
       "Call this when the learner misuses, asks about, or clearly doesn't know a specific word.",
     input_schema: {
       type: "object",
       properties: {
-        word:    { type: "string", description: "The Korean word or phrase" },
+        word:    { type: "string", description: "The word or phrase in the target language" },
         meaning: { type: "string", description: "English meaning or translation" },
         context: { type: "string", description: "The sentence or turn where this word appeared" },
       },
@@ -38,19 +36,19 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "save_mistake",
     description:
-      "Save a grammar or particle mistake the learner made. " +
-      "Call this every time you detect a concrete grammar error in the learner's Korean. " +
-      "mistake_type must be one of: particle_usage, verb_conjugation, honorific_level, sentence_order, tense_error, vocabulary_error, other.",
+      "Save a grammar mistake the learner made. " +
+      "Call this every time you detect a concrete grammar error. " +
+      "mistake_type must be one of: particle_usage, verb_conjugation, honorific_level, sentence_order, tense_error, gender_agreement, vocabulary_error, other.",
     input_schema: {
       type: "object",
       properties: {
         mistake_type: {
           type: "string",
           description:
-            "Category: particle_usage | verb_conjugation | honorific_level | sentence_order | tense_error | vocabulary_error | other",
+            "Category: particle_usage | verb_conjugation | honorific_level | sentence_order | tense_error | gender_agreement | vocabulary_error | other",
         },
-        user_said:    { type: "string", description: "Exactly what the learner said in Korean" },
-        correct_form: { type: "string", description: "The corrected Korean form" },
+        user_said:    { type: "string", description: "Exactly what the learner said" },
+        correct_form: { type: "string", description: "The corrected form" },
         context:      { type: "string", description: "The full sentence or conversational context" },
       },
       required: ["mistake_type", "user_said", "correct_form", "context"],
@@ -82,7 +80,7 @@ export const TOOLS: Anthropic.Tool[] = [
       properties: {
         new_level: {
           type: "string",
-          description: "New level: 'beginner' | 'intermediate' | 'advanced'",
+          description: "New Yale level: 'L1' | 'L2' | 'L3' | 'L4' | 'L5'",
         },
       },
       required: ["new_level"],
@@ -98,34 +96,63 @@ export const TOOLS: Anthropic.Tool[] = [
       required: [],
     },
   },
+  {
+    name: "respond",
+    description:
+      "Deliver your final reply to the learner. Always call this as your last action every turn.",
+    input_schema: {
+      type: "object",
+      properties: {
+        assistant_reply: {
+          type: "string",
+          description: "Your conversational response in the target language only.",
+        },
+        feedback_en: {
+          type: "string",
+          description: "Brief English correction/feedback for the learner, or empty string if none.",
+        },
+        new_topic: {
+          type: "string",
+          description: "Updated topic label reflecting the current conversation subject.",
+        },
+        new_level: {
+          type: "string",
+          description: "Updated level (L1–L5), unchanged if no level change occurred.",
+        },
+        error_type: {
+          type: "string",
+          description:
+            "If the learner made an error this turn, the error category to increment in errorProfile " +
+            "(particle_usage | verb_conjugation | honorific_level | sentence_order | tense_error | gender_agreement | vocabulary_error | other). " +
+            "Leave empty string if no error.",
+        },
+      },
+      required: ["assistant_reply", "feedback_en", "new_topic", "new_level", "error_type"],
+    },
+  },
 ];
 
 export async function executeTool(
   toolName: string,
-  toolInput: Record<string, unknown>
+  toolInput: Record<string, unknown>,
+  userId: string
 ): Promise<string> {
   switch (toolName) {
     case "save_vocabulary": {
       const word    = toolInput.word    as string;
       const meaning = toolInput.meaning as string;
       const context = toolInput.context as string;
-      await prisma.vocabulary.create({
-        data: { userId: USER_ID, word, meaning, context },
-      });
+      await prisma.vocabulary.create({ data: { userId, word, meaning, context } });
       return `Saved vocabulary: "${word}" (${meaning})`;
     }
 
     case "get_vocabulary_history": {
       const limit = Math.min(Number(toolInput.limit ?? 20), 50);
       const rows = await prisma.vocabulary.findMany({
-        where:   { userId: USER_ID },
-        orderBy: { createdAt: "desc" },
-        take:    limit,
+        where: { userId }, orderBy: { createdAt: "desc" }, take: limit,
       });
       if (rows.length === 0) return "No vocabulary saved yet.";
-      return rows
-        .map((r) => `• ${r.word}: ${r.meaning} (context: ${r.context})`)
-        .join("\n");
+      return rows.map((r) => `• ${r.word}: ${r.meaning} (context: ${r.context})`).join("\n");
     }
 
     case "save_mistake": {
@@ -133,63 +160,49 @@ export async function executeTool(
       const userSaid    = toolInput.user_said    as string;
       const correctForm = toolInput.correct_form as string;
       const context     = toolInput.context      as string;
-      await prisma.mistake.create({
-        data: { userId: USER_ID, mistakeType, userSaid, correctForm, context },
-      });
+      await prisma.mistake.create({ data: { userId, mistakeType, userSaid, correctForm, context } });
       return `Logged mistake: [${mistakeType}] "${userSaid}" → "${correctForm}"`;
     }
 
     case "get_recent_mistakes": {
       const limit = Math.min(Number(toolInput.limit ?? 5), 20);
       const rows = await prisma.mistake.findMany({
-        where:   { userId: USER_ID },
-        orderBy: { createdAt: "desc" },
-        take:    limit,
+        where: { userId }, orderBy: { createdAt: "desc" }, take: limit,
       });
       if (rows.length === 0) return "No mistakes logged yet.";
       return rows
-        .map(
-          (r) =>
-            `• [${r.mistakeType}] Said: "${r.userSaid}" → Correct: "${r.correctForm}" (${r.context})`
-        )
+        .map((r) => `• [${r.mistakeType}] Said: "${r.userSaid}" → Correct: "${r.correctForm}" (${r.context})`)
         .join("\n");
     }
 
     case "update_user_level": {
       const newLevel = toolInput.new_level as string;
       await prisma.userProfile.upsert({
-        where:  { userId: USER_ID },
+        where:  { userId },
         update: { level: newLevel },
-        create: { userId: USER_ID, level: newLevel },
+        create: { userId, name: "", level: newLevel },
       });
       return `Updated learner level to: ${newLevel}`;
     }
 
     case "get_conversation_summary": {
       const [vocabCount, mistakeCount, profile, byType] = await Promise.all([
-        prisma.vocabulary.count({ where: { userId: USER_ID } }),
-        prisma.mistake.count({ where: { userId: USER_ID } }),
-        prisma.userProfile.findUnique({ where: { userId: USER_ID } }),
+        prisma.vocabulary.count({ where: { userId } }),
+        prisma.mistake.count({ where: { userId } }),
+        prisma.userProfile.findUnique({ where: { userId } }),
         prisma.mistake.groupBy({
-          by:      ["mistakeType"],
-          where:   { userId: USER_ID },
-          _count:  { mistakeType: true },
+          by: ["mistakeType"], where: { userId },
+          _count: { mistakeType: true },
           orderBy: { _count: { mistakeType: "desc" } },
         }),
       ]);
-
-      const typeBreakdown = byType
-        .map((b) => `  ${b.mistakeType}: ${b._count.mistakeType}`)
-        .join("\n");
-
+      const typeBreakdown = byType.map((b) => `  ${b.mistakeType}: ${b._count.mistakeType}`).join("\n");
       return [
         `Level: ${profile?.level ?? "beginner"}`,
         `Vocabulary saved: ${vocabCount}`,
         `Total mistakes logged: ${mistakeCount}`,
         mistakeCount > 0 ? `Mistake breakdown:\n${typeBreakdown}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
+      ].filter(Boolean).join("\n");
     }
 
     default:
